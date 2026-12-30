@@ -1,0 +1,1912 @@
+diff --git a/.gitignore b/.gitignore
+index 7e260cb..c93ae7d 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -21,3 +21,6 @@ CMakeFiles/
+ node_modules/
+ www/
+ android/
++
++# local test harness
++harness.html
+diff --git a/CHALKPAD.md b/CHALKPAD.md
+index 3384fb9..2ee9160 100644
+--- a/CHALKPAD.md
++++ b/CHALKPAD.md
+@@ -1,25 +1,80 @@
+ # Chalkpad attendance inside Bunkr (Android app)
+ 
+-Bunkr is still the same page. It now also runs as a phone app, and the app can
+-read your attendance straight off the college portal so you stop typing eight
+-subjects in by hand every week.
++Bunkr is still the same page. It now also runs as a phone app, and it keeps your
++attendance in step with the college portal by itself.
+ 
+ No password is stored anywhere, and nothing goes through a server. The portal
+ sits behind a bot check, so the app opens the real portal in an in-app browser,
+-you sign in there yourself, and a small script reads the attendance table that
+-is already on your screen.
++you sign in there yourself once, and a small script reads the attendance table.
++From then on the app can do that on its own, in a window you never see.
+ 
+-## What you do
++## The first time
+ 
+ 1. Open the app, go to **Log a subject**, tap **Import from Chalkpad**.
+ 2. The portal opens inside the app. Sign in the way you normally do.
+-3. Open the attendance page (the grid with your subjects).
+-4. A line at the bottom says *Bunkr read N subjects*. The browser closes on its
+-   own and Bunkr shows what it took.
+-5. Done. Every subject is in the dashboard, the bunk maths and the subject chart.
+-
+-Second import updates the numbers instead of duplicating subjects: rows are
+-matched on the subject name.
++3. It finds the attendance page itself (it follows the portal's own
++   *Attendance* link if it lands on a menu) and reads the grid.
++4. The browser closes and Bunkr shows what it took: every subject, its
++   attended/held counts, its percentage, and the semester it belongs to.
++
++That sign-in is the only manual step. The portal's session stays in the app's
++in-app browser, the way a phone browser keeps you signed in.
++
++## After that: nothing to tap
++
++- The app checks **when you open it** (if the last check is more than 3 hours
++  old) and **every 6 hours** while it stays open.
++- The check opens the portal in a **hidden** window (invisible, full size, same
++  cookies as the visible one), reads the grid, closes it. You see nothing.
++- The only trace is one line under the form: *Checked 2 min ago - 11 subjects -
++  next in 6 h*. **Sync now** forces a check; the **Auto import** switch turns
++  the whole thing off and leaves the button.
++- A check that changes numbers says so for a few seconds; a check that changes
++  nothing stays quiet.
++
++## Every semester, not just this one
++
++- The reader takes **every row on the attendance page**, all semesters the page
++  lists, and keeps the semester of each row (a semester column if the grid has
++  one, otherwise the semester the page itself states).
++- The dashboard, the bunk maths and the alerts use **the current semester only**,
++  so a subject from semester 4 can never move this semester's numbers.
++- Every row of every import is also kept in `bunkrAttendanceAll`, keyed on
++  subject + semester, so an old-semester subject updates itself instead of
++  overwriting the current one.
++- Rows are matched on subject + semester: importing again updates the numbers
++  instead of adding a second copy.
++
++## When the portal asks for a password again
++
++The session will expire eventually. The moment the hidden window lands on a
++login page, the check stops (no retrying in a loop), the app says *Chalkpad
++wants a sign-in again*, and the Import button turns amber. One sign-in in the
++visible window and auto import carries on. The password is never typed by Bunkr
++and never stored.
++
++Failed checks back off instead of hammering the portal: 30 minutes, then 1, 2,
++4, 6 hours. After three failures in a row it stops trying on its own and asks
++you to use the button.
++
++## What it cannot do, said plainly
++
++- **It cannot sign in for you.** There is no stored password and no server-side
++  login, by design. That is why the visible Import button stays.
++- **A hidden load is not a different browser.** Same WebView, same cookies, same
++  user agent, no tricks: the page is asked for exactly what the visible window
++  asks for. Whether the portal's bot check is happy with a background load is
++  the one thing I could not test, because I never sign in as you. If it ever
++  refuses, the app stops auto import and tells you, rather than trying again and
++  again.
++- **A page that only paints when it is visible.** If the portal builds the grid
++  on scroll or animation, a hidden window may come back with nothing. Then the
++  check counts as failed, and the visible Import is the way in.
++- **The column layout.** I could not open the portal (bot check) and would not
++  sign in as you, so the parser maps columns by header text and falls back to
++  the old Chalkpad positions (attended 7th cell, delivered 10th) only when no
++  header row is readable, saying so in the sheet. If a subject comes out wrong,
++  the fix is one header pattern at the top of `chalkpad-inject.js`.
+ 
+ ## Setting the app up
+ 
+@@ -33,59 +88,60 @@ npx cap sync android
+ npx cap open android
+ ```
+ 
+-`npm run www` copies the web files into `www/`, which is the folder that gets
+-packed into the app. `npx cap add android` creates `android/` once. After that,
+-`npm run sync` is enough whenever the web files change.
++`npm run www` copies the web files into `www/`, the folder that gets packed into
++the app. `npx cap add android` creates `android/` once. After that `npm run sync`
++is enough whenever the web files change.
+ 
+ In Android Studio, let Gradle finish, plug the phone in with USB debugging on,
+ and press Run. The first Gradle build downloads a few hundred MB; after that it
+-is quick.
+-
+-To build an APK without Android Studio: `cd android` then `gradlew.bat assembleDebug`.
+-The APK lands in `android\app\build\outputs\apk\debug\`.
++is quick. For an APK without Android Studio: `cd android` then
++`gradlew.bat assembleDebug`; the APK lands in
++`android\app\build\outputs\apk\debug\`.
+ 
+ ## How it works
+ 
+-- `chalkpad-import.js` is the app side. It adds the button, opens the portal with
+-  `@capgo/capacitor-inappbrowser`, and listens for the rows.
+-- `chalkpad-inject.js` is the script that runs inside the portal page. It is not
+-  loaded by Bunkr; the app reads it as text and injects it after every page load
+-  in the in-app browser.
++- `chalkpad-import.js` is the app side: the auto switch, the status line, the
++  hidden and visible runs, the merge, the sheet.
++- `chalkpad-inject.js` is the script that runs inside the portal page. Bunkr
++  reads it as text and injects it after every page load in the in-app browser.
++- The hidden run uses the plugin's own hidden mode
++  (`hidden: true, invisibilityMode: 'FAKE_VISIBLE'`): invisible, full size, so
++  the page lays out normally and the session cookies are the ones already there.
+ - The injected script finds `#masterGridTable` on cuiet.codebrigade.in. If that
+   is not there it tries the older Interface table (`#attendanceResultDiv table`),
+-  then any table on the page whose headers look like an attendance grid.
+-- Columns are matched by header text: subject, present/attended, held/delivered,
+-  percentage. It never assumes a fixed column order. If no header row can be
+-  read it falls back to the old Chalkpad positions (attended = 7th cell,
+-  delivered = 10th) and says so in the sheet.
+-- Rows land in the same `attendance` localStorage key Bunkr already uses, so
+-  everything else (dashboard, bunk maths, alerts, weekly chart) picks them up
+-  unchanged.
+-- The portal's own login session lives in the in-app browser's storage, the way
+-  a phone browser keeps you signed in. Bunkr never sees the password.
+-
+-## The one unverified piece
+-
+-The column layout of the real grid. I could not open the portal (bot check) and
+-would not sign in as you, so the parser was built from the header names the
+-portal uses and tested against fixtures in `test/fixtures/`:
+-
+-- `cuiet-attendance.html` - a `#masterGridTable` grid with Paper Code / Paper
+-  Title / Lectures Held / Lectures Attended / Attendance %.
+-- `interface-attendance.html` - the older Interface layout with Present / Duty
+-  Leave / Medical Leave / Delivered.
+-- `headerless.html` - no usable headers, to check the positional fallback.
+-
+-Open those in a browser and you can see what it reads. If your real page comes
+-out wrong, the fix is one of the header patterns at the top of
+-`chalkpad-inject.js`; send me the header row and I will pin it.
++  then any table whose headers look like an attendance grid, and merges what it
++  finds. Columns are matched by header text, never by fixed index.
++- Rows land in the same `attendance` localStorage key Bunkr already uses, so the
++  dashboard, bunk maths, alerts and the weekly chart pick them up unchanged.
++  `bunkrChalkpad` holds the last-check stamp, `bunkrAttendanceAll` the full
++  multi-semester set.
++
++## Looking at it without a phone
++
++`node scripts/make-harness.mjs` writes `harness.html`, the real app plus a fake
++in-app browser (`test/harness-stub.js`, `test/harness-scenario.js`). Serve the
++folder and open `harness.html?cp=log`, `?cp=sheet`, `?cp=signin`, `?cp=expired`
++or `?cp=dashboard` to see each state.
++
++The parser has offline fixtures in `test/fixtures/`, each one a page that runs
++the reader and prints what it posted:
++
++| Fixture | What it proves |
++| --- | --- |
++| `cuiet-attendance.html` | the current grid, semester taken from the page heading |
++| `all-semesters.html` | a semester column, older semesters kept and tagged |
++| `split-tables.html` | the grid split across two tables, both merged |
++| `interface-attendance.html` | the older Interface layout |
++| `headerless.html` | no readable headers, positional fallback |
++| `login.html` | a password box: the reader reports "login required" and stops |
+ 
+ ## Files
+ 
+ | File | What it is |
+ | --- | --- |
+-| `chalkpad-import.js` | app side: button, in-app browser, merge, result sheet |
+-| `chalkpad-import.css` | styles for the button and the sheet |
++| `chalkpad-import.js` | app side: auto import, button, in-app browser, merge, sheet |
++| `chalkpad-import.css` | styles for the auto row, the button and the sheet |
+ | `chalkpad-inject.js` | the script injected into the portal page |
+ | `package.json`, `capacitor.config.json`, `scripts/build-www.mjs` | the app shell |
+ | `test/fixtures/` | offline pages that exercise the parser |
++| `test/harness-*.js`, `scripts/make-harness.mjs` | the fake in-app browser, for screenshots |
+diff --git a/CHANGES.txt b/CHANGES.txt
+index 207a56f..2a2cb61 100644
+--- a/CHANGES.txt
++++ b/CHANGES.txt
+@@ -1,37 +1,65 @@
+-Bunkr: one page, no page scroll, sections swap in place
+-
+-APPLY (from the repo folder):
+-  git apply --check Bunkr-single-page.patch
+-  git apply Bunkr-single-page.patch
+-If the first line complains, use:  git apply -3 Bunkr-single-page.patch
+-
+-If you already have the team-removal build in your working tree but not
+-committed, commit or stash it first, otherwise the patch has nothing to
+-match against. The zip is the fallback: extract it over the folder and
+-delete about3D.js by hand if it is still there.
+-
+-WHAT CHANGED
+-  index.css   a fixed-height shell: html/body are the viewport and never
+-              scroll, the page fills the space under the masthead and above
+-              the footer, and each section is a flex/grid frame that fits
+-              inside it. Type and padding are tightened so every view lands
+-              in one screen. A list that cannot fit (the warnings list, the
+-              added-classes table) scrolls inside its own card, never the page.
+-  index.css   the week page is a two-column frame now: form on top, timetable
+-              on the left, added classes on the right. The subjects chart fills
+-              its card instead of sitting at a fixed 340px.
+-  index.css   the mobile nav drops over the page instead of pushing it down.
+-  index.js    ScheduleManager.resizeCanvas() measures the box instead of
+-              hardcoding 360px, so the timetable fills the height it is given.
+-              No other function, id, storage key or sum was touched.
++Bunkr: automatic Chalkpad import, every semester
++
++WHAT THIS DROP CONTAINS
++  One cumulative patch from repo main (f89ad3b) to the final state. It carries
++  all three passes, because main never had the first two:
++    1. the single-page shell (no page scroll, sections swap in place)
++    2. the Chalkpad import (visible button, in-app browser, table reader)
++    3. this pass: automatic import, and every semester on the page
++
++APPLY, CLEAN REPO (PowerShell, from the repo folder)
++  git status
++  git stash push -u -m "before bunkr auto import"
++  git apply --check Bunkr-auto-import.patch
++  git apply Bunkr-auto-import.patch
++
++  If --check complains, use:  git apply -3 Bunkr-auto-import.patch
++
++ALREADY APPLIED THE EARLIER TWO PATCHES?
++  Then take the small one instead:
++  git apply --check Bunkr-auto-import-delta.patch
++  git apply Bunkr-auto-import-delta.patch
++
++THE ZIP
++  Fallback for when neither patch applies. Extract it over the folder, replace
++  every file it contains, and delete about3D.js by hand if it is still there.
++
++WHAT CHANGED THIS PASS
++  chalkpad-import.js   auto import: a hidden in-app browser run on app open and
++                       every 6 hours, with backoff, a watchdog, and a stop the
++                       moment the portal asks for a password. The visible button
++                       stays as the fallback and turns amber when a sign-in is
++                       needed. Sync now, an Auto import switch, and one status
++                       line: "Checked 2 min ago - 11 subjects - next in 6 h".
++  chalkpad-import.js   every semester: the dashboard list takes the current
++                       semester only, so an old subject cannot move the bunk
++                       numbers; every row of every import is kept in
++                       bunkrAttendanceAll keyed on subject + semester.
++  chalkpad-inject.js   reads every attendance-looking table on the page and
++                       merges them, keeps the semester of each row, reports
++                       "login required" on a password box, follows the portal's
++                       own Attendance link, and stays silent when hidden.
++  chalkpad-import.css  the auto row, the switch, the semester chip, the amber
++                       button state.
++  test/                four more fixtures (all semesters, split tables, login)
++                       and a fake in-app browser so the states can be looked at
++                       without a phone. scripts/make-harness.mjs builds it.
++  CHALKPAD.md          rewritten for the automatic flow.
++  README.md            one line pointing at CHALKPAD.md.
+ 
+ NOTHING ELSE MOVED
+-  Same element ids, same function names, same localStorage keys, same bunk
+-  maths (76.6 / 15 / 4 / 75.0), same dark-only palette, no new files, no new
+-  libraries, no build step.
+-
+-VERIFIED (headless Chrome, real screenshots)
+-  1440x900, 1280x800 and 430x900 wide, every section plus the empty state,
+-  the bunk result, the summary modal and the open mobile nav:
+-  documentElement.scrollHeight equals the viewport in all of them, no element
+-  extends past the viewport edge, no console errors.
++  Same element ids, same function names, same storage keys, same bunk maths,
++  same palette, no new libraries, no build step for the web app.
++
++VERIFIED (headless Chrome, real screenshots at 390x844)
++  The six parser fixtures each post the right rows (subjects, semesters,
++  counts); the login fixture posts "login required". The app side ran against a
++  fake in-app browser: an automatic run opened a hidden window with the right
++  options, imported 11 rows, kept 3 of them as history, and left the dashboard
++  at 80 percent across 8 subjects with no sheet; a signed-out run showed the
++  amber button and the explanation; a manual run showed the sheet. No console
++  errors in any of them.
++
++NOT VERIFIED
++  The Android build itself (no SDK here) and the real portal's grid: I never
++  signed in as him. Both are called out in CHALKPAD.md.
+diff --git a/README.md b/README.md
+index f355d76..604de52 100644
+--- a/README.md
++++ b/README.md
+@@ -25,6 +25,8 @@ browser.
+ - Weekly timetable drawn on a canvas grid.
+ - Attendance by subject, as a bar chart.
+ - CSV export and a summary.
++- The same page runs as an Android app, where it keeps itself in step with the
++  college portal's attendance grid on its own. See [CHALKPAD.md](./CHALKPAD.md).
+ 
+ ## Design
+ 
+diff --git a/chalkpad-import.css b/chalkpad-import.css
+index 04af974..9308191 100644
+--- a/chalkpad-import.css
++++ b/chalkpad-import.css
+@@ -251,3 +251,88 @@
+     padding: 20px;
+   }
+ }
++
++/* ---------- auto import row ---------- */
++
++.cp-auto {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 4px 10px;
++  font-family: var(--font-mono);
++  font-size: 10.5px;
++  line-height: 1.4;
++}
++
++.cp-switch {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  color: var(--ink-soft);
++  font-weight: 500;
++  letter-spacing: 0.02em;
++  text-transform: uppercase;
++  cursor: pointer;
++  user-select: none;
++}
++
++.cp-switch input {
++  width: 13px;
++  height: 13px;
++  margin: 0;
++  accent-color: var(--accent);
++  cursor: pointer;
++}
++
++.cp-status {
++  flex: 1 1 100%;
++  order: 3;
++  color: var(--muted);
++  transition: color 200ms var(--ease);
++}
++
++.cp-status.is-fresh { color: var(--accent); }
++
++.cp-link {
++  margin-left: auto;
++  padding: 0;
++  font-family: var(--font-mono);
++  font-size: 10.5px;
++  font-weight: 600;
++  letter-spacing: 0.02em;
++  color: var(--accent);
++  background: none;
++  border: 0;
++  text-transform: uppercase;
++  cursor: pointer;
++}
++
++.cp-link:hover:not(:disabled) { text-decoration: underline; }
++.cp-link:disabled { color: var(--muted); cursor: progress; }
++
++.cp-btn--alert {
++  border-color: var(--warn);
++  color: var(--warn);
++}
++
++@media (min-width: 560px) {
++  .cp-status { flex: 1 1 auto; order: 0; }
++}
++
++/* ---------- semester chip in the sheet ---------- */
++
++.cp-chip {
++  flex: 0 0 auto;
++  padding: 1px 5px;
++  font-family: var(--font-mono);
++  font-size: 9px;
++  letter-spacing: 0.06em;
++  text-transform: uppercase;
++  color: var(--accent);
++  background: var(--accent-soft);
++  border: 1px solid transparent;
++  border-radius: 3px;
++}
++
++.cp-row.is-history { opacity: 0.62; }
++.cp-row.is-history .cp-chip { color: var(--muted); background: var(--panel); }
+diff --git a/chalkpad-import.js b/chalkpad-import.js
+index 0eddd8a..576c6b3 100644
+--- a/chalkpad-import.js
++++ b/chalkpad-import.js
+@@ -1,27 +1,50 @@
+ /* ------------------------------------------------------------------
+-   Bunkr - Chalkpad import (app side)
++   Bunkr - Chalkpad import (app side)  v2
+ 
+-   Adds an "Import from Chalkpad" control to the Log a subject card.
+-   Tapping it opens the college portal in an in-app browser, the student
+-   signs in there himself, and chalkpad-inject.js reads the attendance
+-   grid and posts the rows back. Nothing is stored: no password, no
+-   session of ours, no server. The portal keeps its own login in the
+-   in-app browser, the way a phone browser would.
++   Two ways in, one reader:
++
++   1. Automatic. On app open, and every few hours after that, Bunkr opens
++      the college portal in a hidden in-app browser, reads the attendance
++      grid and closes it. Nothing is shown unless something changed.
++   2. Manual. The "Import from Chalkpad" button opens the portal where he
++      can see it. That is also the fallback the moment the portal asks him
++      to sign in again, because the session lives in the in-app browser
++      and only he can renew it.
++
++   Nothing is stored: no password, no session of ours, no server. The
++   portal keeps its own login in the in-app browser, the way a phone
++   browser keeps you signed in.
+ 
+    Rows land in the same localStorage key the rest of Bunkr uses
+-   ("attendance"), matched by subject name, so a second import updates
+-   the numbers instead of duplicating subjects.
++   ("attendance"), matched by subject (and semester when the portal says
++   which one), so a second import updates numbers instead of duplicating
++   subjects. Every row of every import, all semesters included, is also
++   kept in "bunkrAttendanceAll".
+    ------------------------------------------------------------------ */
+ (function () {
+   'use strict';
+ 
+   var PORTAL = 'https://cuiet.codebrigade.in/';
+   var SYNC_KEY = 'bunkrChalkpad';
++  var HISTORY_KEY = 'bunkrAttendanceAll';
++  var ALLOWED_HOSTS = ['codebrigade.in', 'chitkara.edu.in', 'chitkara.in'];
++
++  var AUTO_GAP_MS = 6 * 60 * 60 * 1000;      // normal cadence
++  var AUTO_RETRY_MS = 30 * 60 * 1000;        // first retry after a failed run
++  var AUTO_MAX_RETRY_MS = 6 * 60 * 60 * 1000;
++  var AUTO_TICK_MS = 10 * 60 * 1000;         // how often the app checks whether it is due
++  var AUTO_WATCHDOG_MS = 45000;              // a hidden run gives up after this
++  var STALE_MS = 3 * 60 * 60 * 1000;         // a fresh import means the app can skip a run
++
+   var pluginRef = null;
+   var injectCode = null;
+   var webviewId = null;
+   var listenersReady = false;
+   var busy = false;
++  var runMode = null;
++  var runToken = '';
++  var watchdog = null;
++  var ticker = null;
+ 
+   /* ---------- the native plugin ---------- */
+ 
+@@ -41,6 +64,14 @@
+   var bar = document.createElement('div');
+   bar.className = 'cp-bar';
+   bar.innerHTML = [
++    '<div class="cp-auto">',
++    '  <label class="cp-switch">',
++    '    <input type="checkbox" id="cpAutoToggle" checked>',
++    '    <span>Auto import</span>',
++    '  </label>',
++    '  <span class="cp-status" id="cpAutoStatus">-</span>',
++    '  <button type="button" class="cp-link" id="cpSyncNow">Sync now</button>',
++    '</div>',
+     '<button type="button" class="btn cp-btn" id="cpImportBtn">',
+     '<i class="bi bi-box-arrow-in-down"></i> Import from Chalkpad',
+     '</button>',
+@@ -55,7 +86,22 @@
+     else form.appendChild(bar);
+ 
+     document.getElementById('cpImportBtn').addEventListener('click', openPortal);
+-    paintStamp();
++    document.getElementById('cpSyncNow').addEventListener('click', function () { syncNow(); });
++
++    var toggle = document.getElementById('cpAutoToggle');
++    toggle.checked = autoEnabled();
++    toggle.addEventListener('change', function () {
++      var stamp = readStamp() || {};
++      stamp.auto = toggle.checked;
++      if (toggle.checked) {
++        stamp.lastAutoAt = null;      // turning it back on should try once
++        stamp.autoFails = 0;
++        stamp.hiddenBlocked = false;
++      }
++      writeStamp(stamp);
++      paintStatus();
++      if (toggle.checked) startAuto('toggle');
++    });
+ 
+     document.body.insertAdjacentHTML('beforeend', [
+       '<div class="cp-backdrop" id="cpBackdrop" hidden>',
+@@ -81,9 +127,13 @@
+     document.addEventListener('keydown', function (event) {
+       if (event.key === 'Escape') hideSheet();
+     });
++
++    paintStatus();
++    startTicker();
++    scheduleAuto('boot');
+   }
+ 
+-  /* ---------- last import stamp ---------- */
++  /* ---------- what Bunkr remembers about the last import ---------- */
+ 
+   function readStamp() {
+     try {
+@@ -93,66 +143,246 @@
+     }
+   }
+ 
+-  function paintStamp() {
++  function writeStamp(stamp) {
++    try {
++      localStorage.setItem(SYNC_KEY, JSON.stringify(stamp || {}));
++    } catch (e) { /* storage full, nothing to do */ }
++  }
++
++  function autoEnabled() {
++    var stamp = readStamp();
++    return !stamp || stamp.auto !== false;
++  }
++
++  function relTime(value) {
++    if (!value) return 'never';
++    var then = Date.parse(value);
++    if (!isFinite(then)) return 'never';
++    var diff = Date.now() - then;
++    if (diff < 0) {
++      var ahead = -diff;
++      if (ahead < 60 * 60 * 1000) return 'in ' + Math.max(1, Math.round(ahead / 60000)) + ' min';
++      return 'in ' + Math.round(ahead / 3600000) + ' h';
++    }
++    if (diff < 45000) return 'just now';
++    if (diff < 60 * 60 * 1000) return Math.round(diff / 60000) + ' min ago';
++    if (diff < 26 * 60 * 60 * 1000) return Math.round(diff / 3600000) + ' h ago';
++    return Math.round(diff / (24 * 3600000)) + ' days ago';
++  }
++
++  function autoGap(stamp) {
++    var fails = (stamp && stamp.autoFails) || 0;
++    if (!fails) return AUTO_GAP_MS;
++    var gap = AUTO_RETRY_MS * Math.pow(2, fails - 1);
++    return Math.min(gap, AUTO_MAX_RETRY_MS);
++  }
++
++  function nextAutoAt(stamp) {
++    if (!stamp || !stamp.at || stamp.auto === false) return null;
++    if (stamp.needsSignIn || stamp.hiddenBlocked) return null;
++    var last = Date.parse(stamp.lastAutoAt || stamp.at);
++    if (!isFinite(last)) return null;
++    return new Date(last + autoGap(stamp)).toISOString();
++  }
++
++  function autoDue(stamp) {
++    if (!stamp || !stamp.at) return false;        // never imported: no session to reuse
++    if (stamp.auto === false) return false;
++    if (stamp.needsSignIn || stamp.hiddenBlocked) return false;
++    var last = Date.parse(stamp.lastAutoAt || stamp.at);
++    if (!isFinite(last)) return true;
++    return Date.now() - last >= autoGap(stamp);
++  }
++
++  function paintStatus() {
++    var status = document.getElementById('cpAutoStatus');
++    var toggle = document.getElementById('cpAutoToggle');
++    var button = document.getElementById('cpImportBtn');
+     var note = document.getElementById('cpImportNote');
+-    if (!note) return;
++    if (!status) return;
++
+     var stamp = readStamp();
++    if (toggle) toggle.checked = autoEnabled();
++
++    var text;
+     if (!stamp || !stamp.at) {
+-      note.textContent = 'Opens the college portal inside Bunkr. You sign in there, Bunkr reads the attendance table. No password is saved.';
+-      return;
++      text = 'First import is manual. After that it keeps itself up to date.';
++    } else if (stamp.auto === false) {
++      text = 'Off. Last import ' + relTime(stamp.at) + '.';
++    } else if (stamp.needsSignIn) {
++      text = 'Chalkpad wants a sign-in again. Tap Import.';
++    } else if (stamp.hiddenBlocked) {
++      text = 'The portal will not read in the background. Tap Import.';
++    } else {
++      text = 'Checked ' + relTime(stamp.lastAutoAt || stamp.at);
++      if (stamp.count) text += ' - ' + stamp.count + ' subjects';
++      var next = nextAutoAt(stamp);
++      if (next && Date.parse(next) > Date.now()) text += ' - next ' + relTime(next);
++    }
++    status.textContent = text;
++
++    if (button) {
++      button.classList.toggle('cp-btn--alert', !!(stamp && stamp.needsSignIn));
++    }
++    if (note) {
++      if (stamp && stamp.needsSignIn) {
++        note.textContent = 'The portal wants a fresh sign-in. Tap Import, sign in there once, and auto import picks up again. No password is saved.';
++      } else if (stamp && stamp.at) {
++        note.textContent = 'Runs on its own in a hidden window, every few hours and whenever you open the app. No password is saved.';
++      } else {
++        note.textContent = 'Opens the college portal inside Bunkr. You sign in there, Bunkr reads the attendance table. No password is saved.';
++      }
+     }
+-    var when = new Date(stamp.at);
+-    var label = when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' +
+-      when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+-    note.textContent = 'Last import ' + label + ' - ' + stamp.count + ' subjects from ' +
+-      (stamp.source === 'masterGridTable' ? 'cuiet.codebrigade.in' : 'the Interface page') + '.';
+   }
+ 
+-  /* ---------- the import itself ---------- */
++  /* ---------- starting a run ---------- */
+ 
+-  function setBusy(value) {
+-    busy = value;
+-    var button = document.getElementById('cpImportBtn');
+-    if (!button) return;
+-    button.disabled = value;
+-    button.classList.toggle('is-busy', value);
+-    button.innerHTML = value
+-      ? '<i class="bi bi-arrow-repeat"></i> Opening Chalkpad...'
+-      : '<i class="bi bi-box-arrow-in-down"></i> Import from Chalkpad';
++  function startTicker() {
++    if (ticker) return;
++    ticker = setInterval(function () {
++      paintStatus();
++      if (autoDue(readStamp())) scheduleAuto('tick');
++    }, AUTO_TICK_MS);
++
++    // Coming back to the app is the other moment a sync is worth doing.
++    document.addEventListener('visibilitychange', function () {
++      if (document.visibilityState !== 'visible') return;
++      paintStatus();
++      if (autoDue(readStamp())) scheduleAuto('visible');
++    });
++  }
++
++  function scheduleAuto(reason) {
++    // A short delay keeps the first paint cheap and lets the page settle.
++    setTimeout(function () { startAuto(reason); }, 1200);
++  }
++
++  function startAuto(reason) {
++    if (busy) return;
++    if (!plugin()) return;
++    var stamp = readStamp();
++    if (!stamp || !stamp.at) return;
++    if (stamp.auto === false || stamp.needsSignIn || stamp.hiddenBlocked) return;
++    var last = Date.parse(stamp.lastAutoAt || stamp.at);
++    if (isFinite(last) && Date.now() - last < STALE_MS && reason !== 'toggle' && reason !== 'now') return;
++
++    var target = safeUrl(stamp.url) || PORTAL;
++    openRun('auto', target);
++  }
++
++  function syncNow() {
++    if (busy) return;
++    if (!plugin()) {
++      showNotice(
++        'Needs the Android app',
++        'The Chalkpad import only works inside the Bunkr app, because it opens the college portal in an in-app browser. This browser tab can still log subjects by hand.'
++      );
++      return;
++    }
++    var stamp = readStamp();
++    if (!stamp || !stamp.at) {
++      openPortal();
++      return;
++    }
++    var target = safeUrl(stamp.url) || PORTAL;
++    openRun('auto', target);
+   }
+ 
+   function openPortal() {
+     if (busy) return;
+-    var browser = plugin();
+-    if (!browser) {
++    if (!plugin()) {
+       showNotice(
+         'Needs the Android app',
+         'The Chalkpad import only works inside the Bunkr app, because it opens the college portal in an in-app browser. This browser tab can still log subjects by hand.'
+       );
+       return;
+     }
+-    setBusy(true);
++    var stamp = readStamp();
++    openRun('manual', safeUrl(stamp && stamp.url) || PORTAL);
++  }
++
++  function safeUrl(value) {
++    if (!value) return null;
++    try {
++      var url = new URL(value);
++      if (!/^https?:$/.test(url.protocol)) return null;
++      var host = url.hostname.toLowerCase();
++      var allowed = ALLOWED_HOSTS.some(function (suffix) {
++        return host === suffix || host.slice(-(suffix.length + 1)) === '.' + suffix;
++      });
++      return allowed ? url.href : null;
++    } catch (e) {
++      return null;
++    }
++  }
++
++  function setBusy(value, mode) {
++    busy = value;
++    var button = document.getElementById('cpImportBtn');
++    if (button) {
++      button.disabled = value;
++      button.classList.toggle('is-busy', value);
++      button.innerHTML = value
++        ? '<i class="bi bi-arrow-repeat"></i> ' + (mode === 'auto' ? 'Checking Chalkpad...' : 'Opening Chalkpad...')
++        : '<i class="bi bi-box-arrow-in-down"></i> Import from Chalkpad';
++    }
++    var now = document.getElementById('cpSyncNow');
++    if (now) now.disabled = value;
++    var status = document.getElementById('cpAutoStatus');
++    if (value && status && mode === 'auto') status.textContent = 'Checking Chalkpad...';
++  }
++
++  function openRun(mode, target) {
++    var browser = plugin();
++    if (!browser || busy) return;
++    runMode = mode;
++    runToken = 'r' + Date.now().toString(36);
++    setBusy(true, mode);
++
+     loadInjectCode()
+       .then(function () { return ensureListeners(browser); })
+       .then(function () {
+-        return browser.openWebView({
+-          url: PORTAL,
++        var options = {
++          url: target,
+           title: 'Chalkpad',
+           toolbarType: 'navigation',
+           toolbarColor: '#07090b',
+           toolbarTextColor: '#e9f1f5',
+           persistWebViewData: true
+-        });
++        };
++        if (mode === 'auto') {
++          // Invisible but full size: the page still renders its grid, the
++          // student never sees a window, and the session cookies are the
++          // same ones the visible run uses.
++          options.hidden = true;
++          options.invisibilityMode = 'FAKE_VISIBLE';
++          options.preventDeeplink = true;
++          options.openBlankTargetInWebView = true;
++        }
++        return browser.openWebView(options);
+       })
+       .then(function (opened) {
+         webviewId = opened && opened.id ? opened.id : null;
++        if (mode === 'auto') armWatchdog(AUTO_WATCHDOG_MS);
+       })
+       .catch(function (error) {
+-        setBusy(false);
+-        showNotice('Could not open Chalkpad', describe(error));
++        failRun(describe(error));
+       });
+   }
+ 
++  function armWatchdog(ms) {
++    clearTimeout(watchdog);
++    watchdog = setTimeout(function () {
++      if (!busy) return;
++      failRun('The portal did not answer in time.');
++    }, ms);
++  }
++
++  function clearWatchdog() {
++    clearTimeout(watchdog);
++    watchdog = null;
++  }
++
+   function loadInjectCode() {
+     if (injectCode) return Promise.resolve(injectCode);
+     return fetch('chalkpad-inject.js', { cache: 'no-store' })
+@@ -172,7 +402,10 @@
+     return Promise.all([
+       browser.addListener('messageFromWebview', onMessage),
+       browser.addListener('browserPageLoaded', runInject),
+-      browser.addListener('closeEvent', function () { setBusy(false); })
++      browser.addListener('closeEvent', function () {
++        clearWatchdog();
++        if (busy) setBusy(false);
++      })
+     ]).catch(function () {
+       listenersReady = false;
+     });
+@@ -181,7 +414,9 @@
+   function runInject() {
+     var browser = plugin();
+     if (!browser || !injectCode || typeof browser.executeScript !== 'function') return;
+-    var args = { code: injectCode };
++    var prelude = 'window.__bunkrAutoSync=' + (runMode === 'auto' ? 'true' : 'false') +
++      ';window.__bunkrRun=' + JSON.stringify(runToken) + ';\n';
++    var args = { code: prelude + injectCode };
+     if (webviewId) args.id = webviewId;
+     browser.executeScript(args).catch(function () { /* the next page load tries again */ });
+   }
+@@ -189,21 +424,146 @@
+   function onMessage(event) {
+     var detail = event && event.detail;
+     if (!detail || detail.type !== 'bunkr-chalkpad') return;
++    if (detail.run && runToken && detail.run !== runToken) return;
++
++    if (detail.status === 'page') {
++      // A page is up: give the reader its full time.
++      if (runMode === 'auto') armWatchdog(AUTO_WATCHDOG_MS);
++      return;
++    }
++
++    if (detail.status === 'login-required') {
++      if (runMode === 'auto') {
++        finishRun({
++          status: 'login-required',
++          message: 'Chalkpad signed you out.'
++        });
++      }
++      return; // on screen he is looking at the login form; leave it alone
++    }
++
++    if (detail.status === 'no-table') {
++      finishRun({ status: 'no-table', message: 'The attendance table was not on the page.' });
++      return;
++    }
++
++    if (detail.status !== 'ok') return;
+     var rows = Array.isArray(detail.rows) ? detail.rows : [];
+     if (!rows.length) return;
+ 
+-    var changes = applyRows(rows);
+-    setBusy(false);
+-    closeBrowser();
+-    showResult(detail, changes);
++    var changes = applyRows(rows, detail);
++    finishRun({ status: 'ok', detail: detail, changes: changes, count: rows.length });
+   }
+ 
+-  function closeBrowser() {
++  function finishRun(result) {
++    clearWatchdog();
++    var mode = runMode;
+     var browser = plugin();
+-    if (!browser || typeof browser.close !== 'function') return;
+-    var args = webviewId ? { id: webviewId } : {};
+-    browser.close(args).catch(function () {});
++    var openId = webviewId;
+     webviewId = null;
++    runMode = null;
++    setBusy(false);
++
++    // The hidden window always goes away. On screen it only closes once the
++    // read is done, or when the page had no table: a login form stays put.
++    var closeIt = !!openId && (mode === 'auto' || result.status === 'ok' || result.status === 'no-table');
++    if (browser && typeof browser.close === 'function' && closeIt) {
++      browser.close({ id: openId }).catch(function () {});
++    }
++
++    if (result.status === 'ok') {
++      rememberSuccess(result);
++      paintStatus(); // the resting line first, so the flash can speak over it
++      if (mode === 'manual') showResult(result.detail, result.changes);
++      else flashStatus(result.changes, result.count);
++    } else {
++      rememberFailure(result, mode);
++      paintStatus();
++    }
++  }
++
++  function failRun(message) {
++    finishRun({ status: 'error', message: message || 'Unknown error.' });
++  }
++
++  function rememberSuccess(result) {
++    var stamp = readStamp() || {};
++    var detail = result.detail || {};
++    stamp.at = detail.at || new Date().toISOString();
++    stamp.lastAutoAt = new Date().toISOString();
++    stamp.count = result.count;
++    stamp.source = detail.source || 'table';
++    stamp.url = safeUrl(detail.url) || stamp.url || null;
++    stamp.semester = detail.semester || '';
++    stamp.semesters = Array.isArray(detail.semesters) ? detail.semesters : [];
++    stamp.added = result.changes.added;
++    stamp.updated = result.changes.updated;
++    stamp.history = result.changes.history;
++    stamp.status = 'ok';
++    stamp.error = null;
++    stamp.needsSignIn = false;
++    stamp.hiddenBlocked = false;
++    stamp.autoFails = 0;
++    writeStamp(stamp);
++  }
++
++  function rememberFailure(result, mode) {
++    var stamp = readStamp() || {};
++    stamp.lastAutoAt = new Date().toISOString();
++    stamp.status = result.status;
++    stamp.error = result.message || result.status;
++
++    if (result.status === 'login-required') {
++      stamp.needsSignIn = true;
++      stamp.url = null; // start from the portal root next time
++    } else if (result.status === 'no-table') {
++      stamp.url = null;
++      stamp.autoFails = (stamp.autoFails || 0) + 1;
++      if (stamp.autoFails >= 3) stamp.hiddenBlocked = true;
++    } else {
++      stamp.autoFails = (stamp.autoFails || 0) + 1;
++      if (stamp.autoFails >= 3) stamp.hiddenBlocked = true;
++    }
++    writeStamp(stamp);
++
++    if (mode === 'manual') {
++      flashFailure(stamp, result);
++      return;
++    }
++    // In the background, only the two states he can act on get a sheet.
++    if (result.status === 'login-required' || stamp.hiddenBlocked) flashFailure(stamp, result);
++  }
++
++  function flashStatus(changes, count) {
++    var status = document.getElementById('cpAutoStatus');
++    if (!status) return;
++    var moved = (changes.added || 0) + (changes.updated || 0);
++    status.textContent = moved
++      ? 'Updated just now - ' + count + ' subjects, ' + moved + ' changed'
++      : 'Checked just now - ' + count + ' subjects, nothing changed';
++    status.classList.add('is-fresh');
++    setTimeout(function () {
++      status.classList.remove('is-fresh');
++      paintStatus();
++    }, 6000);
++  }
++
++  function flashFailure(stamp, result) {
++    if (result.status === 'login-required') {
++      showNotice(
++        'Chalkpad signed you out',
++        'Tap Import from Chalkpad, sign in once in the window that opens, and auto import carries on from there. Bunkr never sees the password.'
++      );
++      return;
++    }
++    if (stamp.hiddenBlocked) {
++      showNotice(
++        'Auto import stopped',
++        'The portal did not give up its attendance table in the background (' + (result.message || result.status) + '). Use Import from Chalkpad; it opens the portal where you can see it.'
++      );
++      return;
++    }
++    showNotice('Import did not finish', (result.message || result.status) + ' Bunkr will try again later.');
+   }
+ 
+   function describe(error) {
+@@ -214,29 +574,112 @@
+ 
+   /* ---------- writing the rows into Bunkr ---------- */
+ 
+-  function applyRows(rows) {
+-    var changes = { added: 0, updated: 0, skipped: 0 };
++  function readHistory() {
++    try {
++      var raw = JSON.parse(localStorage.getItem(HISTORY_KEY));
++      return Array.isArray(raw) ? raw : [];
++    } catch (e) {
++      return [];
++    }
++  }
++
++  function writeHistory(rows) {
++    try {
++      localStorage.setItem(HISTORY_KEY, JSON.stringify(rows));
++    } catch (e) { /* storage full, the dashboard copy still landed */ }
++  }
++
++  function cleanSemester(value) {
++    var text = String(value == null ? '' : value).trim();
++    if (!text) return '';
++    var match = text.match(/(\d{1,2})/);
++    return match ? String(parseInt(match[1], 10)) : text.slice(0, 24);
++  }
++
++  function currentSemesterOf(rows, detail) {
++    var stated = cleanSemester(detail && detail.semester);
++    if (stated) return stated;
++    var best = '';
++    var bestNumber = -1;
++    rows.forEach(function (row) {
++      var value = cleanSemester(row && row.semester);
++      if (!value) return;
++      var number = parseInt(value, 10);
++      if (!isFinite(number)) number = -1;
++      if (number > bestNumber) {
++        bestNumber = number;
++        best = value;
++      }
++    });
++    return best;
++  }
++
++  function applyRows(rows, detail) {
++    var changes = { added: 0, updated: 0, history: 0, skipped: 0 };
+     if (typeof attendanceData === 'undefined' || !Array.isArray(attendanceData)) return changes;
+ 
++    var current = currentSemesterOf(rows, detail);
++    var history = readHistory();
++    var historyIndex = {};
++    history.forEach(function (item, index) {
++      historyIndex[(String(item.subject).toLowerCase() + '|' + (item.semester || ''))] = index;
++    });
++
+     rows.forEach(function (row) {
+       var held = Math.round(Number(row && row.held));
+       var attended = Math.round(Number(row && row.attended));
+       var subject = String((row && row.subject) || '').trim();
++      var semester = cleanSemester(row && row.semester);
+       if (!subject || !isFinite(held) || !isFinite(attended) || held <= 0 || attended < 0 || attended > held) {
+         changes.skipped++;
+         return;
+       }
+-      var entry = {
++      var percentage = Math.min(Math.round((attended / held) * 100), 100);
++
++      // Every row of every semester is kept, forever, in the history key.
++      var historyKey = subject.toLowerCase() + '|' + semester;
++      var stored = {
+         subject: subject,
++        code: String((row && row.code) || '').trim(),
++        semester: semester,
+         total: held,
+         attended: attended,
+-        percentage: Math.min(Math.round((attended / held) * 100), 100)
++        percentage: percentage,
++        at: new Date().toISOString()
+       };
++      if (historyIndex[historyKey] != null) history[historyIndex[historyKey]] = stored;
++      else {
++        historyIndex[historyKey] = history.length;
++        history.push(stored);
++      }
++
++      // The dashboard list only takes the current semester, so last year's
++      // subjects cannot move the bunk numbers.
++      var isCurrent = !semester || !current || semester === current;
++      if (!isCurrent) {
++        changes.history++;
++        return;
++      }
++
+       var key = subject.toLowerCase();
+       var index = -1;
+       for (var i = 0; i < attendanceData.length; i++) {
+-        if (String(attendanceData[i].subject).trim().toLowerCase() === key) { index = i; break; }
++        if (String(attendanceData[i].subject).trim().toLowerCase() !== key) continue;
++        var existingSemester = cleanSemester(attendanceData[i].semester);
++        if (existingSemester && semester && existingSemester !== semester) continue;
++        index = i;
++        break;
+       }
++
++      var entry = {
++        subject: subject,
++        total: held,
++        attended: attended,
++        percentage: percentage,
++        semester: semester || undefined,
++        code: String((row && row.code) || '').trim() || undefined
++      };
++
+       if (index >= 0) {
+         if (attendanceData[index].total !== held || attendanceData[index].attended !== attended) changes.updated++;
+         attendanceData[index] = entry;
+@@ -246,6 +689,7 @@
+       }
+     });
+ 
++    writeHistory(history);
+     redraw();
+     return changes;
+   }
+@@ -272,17 +716,9 @@
+ 
+   function showResult(detail, changes) {
+     var rows = Array.isArray(detail.rows) ? detail.rows : [];
+-    var stamp = {
+-      at: detail.at || new Date().toISOString(),
+-      count: rows.length,
+-      source: detail.source || 'table',
+-      added: changes.added,
+-      updated: changes.updated
+-    };
+-    try { localStorage.setItem(SYNC_KEY, JSON.stringify(stamp)); } catch (e) { /* storage full, ignore */ }
+-    paintStamp();
+-
+-    document.getElementById('cpSheetEyebrow').textContent = stamp.source === 'masterGridTable'
++    var current = currentSemesterOf(rows, detail);
++
++    document.getElementById('cpSheetEyebrow').textContent = detail.source === 'masterGridTable'
+       ? 'cuiet.codebrigade.in'
+       : 'Chalkpad attendance';
+     document.getElementById('cpSheetTitle').textContent = rows.length + ' subjects imported';
+@@ -290,10 +726,13 @@
+     var parts = [];
+     if (changes.added) parts.push(changes.added + ' new');
+     if (changes.updated) parts.push(changes.updated + ' updated');
++    if (changes.history) parts.push(changes.history + ' from earlier semesters kept in history');
+     if (changes.skipped) parts.push(changes.skipped + ' skipped');
+-    document.getElementById('cpSummary').textContent = parts.length
+-      ? 'Bunkr kept ' + parts.join(', ') + '. The numbers come straight from the portal.'
++    var summary = parts.length
++      ? 'Bunkr kept ' + parts.join(', ') + '.'
+       : 'Bunkr already had these numbers.';
++    if (current) summary += ' Dashboard uses semester ' + current + '.';
++    document.getElementById('cpSummary').textContent = summary;
+ 
+     var list = document.getElementById('cpRows');
+     list.innerHTML = rows.map(function (row) {
+@@ -301,10 +740,13 @@
+       var attended = Number(row.attended) || 0;
+       var percent = held > 0 ? Math.min(Math.round((attended / held) * 100), 100) : 0;
+       var tone = percent >= 75 ? 'good' : (percent >= 65 ? 'warn' : 'bad');
++      var semester = cleanSemester(row.semester);
++      var past = semester && current && semester !== current;
+       return [
+-        '<li class="cp-row">',
++        '<li class="cp-row' + (past ? ' is-history' : '') + '">',
+         '  <div class="cp-row-main">',
+         '    <span class="cp-subject">' + escapeHtml(row.subject) + '</span>',
++        (semester ? '    <span class="cp-chip">Sem ' + escapeHtml(semester) + '</span>' : ''),
+         '    <span class="cp-counts">' + attended + '/' + held + '</span>',
+         '  </div>',
+         '  <div class="cp-row-bar"><span class="cp-fill ' + tone + '" style="width:' + percent + '%"></span></div>',
+@@ -367,8 +809,11 @@
+   // console or a test page without the native shell.
+   window.bunkrChalkpadImport = {
+     openPortal: openPortal,
++    syncNow: syncNow,
++    autoSync: startAuto,
+     applyRows: applyRows,
+     showResult: showResult,
++    readStamp: readStamp,
+     hasPlugin: function () { return !!plugin(); }
+   };
+ })();
+diff --git a/chalkpad-inject.js b/chalkpad-inject.js
+index 6991afa..d07a8ee 100644
+--- a/chalkpad-inject.js
++++ b/chalkpad-inject.js
+@@ -1,14 +1,16 @@
+ /* ------------------------------------------------------------------
+-   Chalkpad reader for Bunkr.
++   Chalkpad reader for Bunkr.  v2
+ 
+    This file is never loaded by Bunkr itself. The app reads it as text
+    and runs it inside the in-app browser, on the college portal, after
+-   each page load. It looks for the attendance grid, turns the rows
+-   into { subject, held, attended }, and hands them back to the app
+-   through the in-app browser bridge (window.mobileApp.postMessage).
++   each page load. It looks for the attendance grid, turns every row
++   into { subject, code, semester, held, attended }, and hands them
++   back to the app through the in-app browser bridge
++   (window.mobileApp.postMessage).
+ 
+-   Nothing is typed, clicked or submitted. It only reads a table that
+-   is already on the page the student is looking at.
++   Nothing is typed, clicked or submitted. It only reads tables that
++   are already on the page, and it may follow an "Attendance" link the
++   portal itself renders, so the app lands on the grid on its own.
+ 
+    Two layouts:
+      cuiet.codebrigade.in   the current portal, grid id #masterGridTable
+@@ -16,14 +18,29 @@
+ 
+    Columns are matched by their header text, never by a fixed index,
+    with the old Chalkpad positions as the last resort.
++
++   v2 also:
++     - reads every attendance-looking table on the page and merges them,
++       so a grid split across tables still comes back whole
++     - keeps the semester of each row (a semester column, else the
++       semester the page itself states)
++     - says "login required" the moment it sees a password box, so a
++       silent run can stop instead of waiting out its timeout
++     - follows an attendance link when the grid is not on this page
++     - stays quiet (no toasts) when the app opened it hidden
+    ------------------------------------------------------------------ */
+ (function () {
+   'use strict';
+ 
+-  var MAX_TRIES = 14;
++  var VERSION = 2;
++  var AUTO = window.__bunkrAutoSync === true;
++  var RUN = typeof window.__bunkrRun === 'string' ? window.__bunkrRun : '';
++  var MAX_TRIES = AUTO ? 50 : 18; // ~30s hidden, ~11s on screen
+   var RETRY_MS = 600;
++
+   var tries = 0;
+-  var sent = false;
++  var finished = false;
++  var pageAnnounced = false;
+ 
+   /* ---------- text helpers ---------- */
+ 
+@@ -44,6 +61,14 @@
+     return isFinite(number) ? number : null;
+   }
+ 
++  function normalizeSemester(value) {
++    var text = clean(value);
++    if (!text) return '';
++    var match = text.match(/(?:sem(?:ester)?|term)?\s*[-:.]?\s*(\d{1,2})\s*(?:st|nd|rd|th)?/i);
++    if (match) return String(parseInt(match[1], 10));
++    return text.slice(0, 24);
++  }
++
+   /* ---------- header matching ----------
+      Each field lists its patterns best-first. A label is scored by how
+      early a pattern matched and how far left the column sits, so
+@@ -58,9 +83,10 @@
+       /^subject$/,
+       /name/
+     ],
+-    attended: [/^present$/, /^attended$/, /^classes\s*attended$/, /present/, /attend/, /^atd\.?$/, /^p$/],
++    attended: [/^present$/, /^attended$/, /^classes\s*attended$/, /^lectures?\s*attended$/, /present/, /attend/, /^atd\.?$/, /^p$/],
+     held: [
+       /^classes\s*held$/,
++      /^lectures?\s*held$/,
+       /^total\s*(classes\s*)?held$/,
+       /held/,
+       /^delivered$/,
+@@ -70,16 +96,18 @@
+       /^lectures?$/,
+       /^total$/
+     ],
+-    percent: [/^%$/, /%\s*$/, /percent/, /^attendance$/, /attendance\s*%/]
++    percent: [/^%$/, /%\s*$/, /percent/, /^attendance$/, /attendance\s*%/],
++    semester: [/^sem(ester)?\s*(no|number|name)?$/, /^sem(ester)?\b/, /^term$/, /semester/]
+   };
+ 
+   var BLOCK = {
+     // a label that matches these is never used for the field
+-    name: /code|faculty|teacher|staff/,
++    name: /code|faculty|teacher|staff|semester|sem\b|term/,
+     attended: /%|percent|attendance/,
+     held: /attend|present|%|percent|leave/,
+     percent: /held|present|attend/,
+-    code: /name|title|faculty/
++    code: /name|title|faculty/,
++    semester: /subject|paper|code|name|faculty/
+   };
+ 
+   function matchScore(field, label) {
+@@ -99,7 +127,7 @@
+   function resolveColumns(labels) {
+     var map = {};
+     var taken = {};
+-    ['code', 'name', 'attended', 'held', 'percent'].forEach(function (field) {
++    ['code', 'name', 'attended', 'held', 'percent', 'semester'].forEach(function (field) {
+       var best = null;
+       labels.forEach(function (label, index) {
+         if (taken[index]) return;
+@@ -185,6 +213,7 @@
+       rows.push({
+         subject: subject,
+         code: code,
++        semester: map.semester != null ? normalizeSemester(cells[map.semester]) : '',
+         held: held,
+         attended: attended,
+         percent: shownPercent
+@@ -225,29 +254,153 @@
+     return list;
+   }
+ 
++  /* ---------- the semester the page is on ----------
++     A grid usually carries the semester in its own header ("5th
++     Semester"), in a <select>, or in a cell. Read it so rows from an
++     older semester never overwrite the current one.                    */
++
++  function pageSemester() {
++    var selects = document.querySelectorAll('select');
++    for (var i = 0; i < selects.length; i++) {
++      var options = selects[i].options || [];
++      var semOptions = 0;
++      for (var j = 0; j < options.length; j++) {
++        if (/sem|term/i.test(options[j].text || '')) semOptions++;
++      }
++      if (semOptions >= 2) {
++        var chosen = selects[i].options[selects[i].selectedIndex];
++        if (chosen && /sem|term|[0-9]/i.test(chosen.text || '')) return normalizeSemester(chosen.text);
++      }
++    }
++
++    // textContent, not innerText: a hidden webview has no layout, and
++    // innerText comes back empty there. Scripts and styles are dropped so
++    // this file's own source cannot be mistaken for page text.
++    var body = '';
++    if (document.body) {
++      var copy = document.body.cloneNode(true);
++      var junk = copy.querySelectorAll('script,style,noscript,template');
++      for (var n = 0; n < junk.length; n++) junk[n].remove();
++      body = clean((copy.textContent || '').slice(0, 20000));
++    }
++    var match = body.match(/\bsemester\s*[-:.]?\s*([0-9]{1,2}|[IVX]{1,4})\b/i);
++    if (!match) match = body.match(/\b([0-9]{1,2})\s*(?:st|nd|rd|th)\s+semester\b/i);
++    if (match) return normalizeSemester(match[1]);
++    return '';
++  }
++
++  /* ---------- login page? ---------- */
++
++  function looksLikeLogin() {
++    if (document.querySelector('input[type="password"]')) return true;
++    return /(login|signin|sign-in|logon)/i.test(location.pathname + location.search);
++  }
++
++  /* ---------- follow the portal's own attendance link ---------- */
++
++  function attendanceHref() {
++    var links = document.querySelectorAll('a[href]');
++    for (var i = 0; i < links.length; i++) {
++      var link = links[i];
++      var href = link.href || '';
++      if (!/^https?:/i.test(href)) continue;
++      if (href.indexOf(location.origin) !== 0) continue;
++      var label = clean(link.textContent) + ' ' + href;
++      if (!/attendance/i.test(label)) continue;
++      if (/#$/.test(href)) continue;
++      return href;
++    }
++    return null;
++  }
++
++  function maybeNavigate() {
++    if (/attendance/i.test(location.href)) return false;
++    var href = attendanceHref();
++    if (!href) return false;
++    try {
++      if (sessionStorage.getItem('__bunkrNavigated') === '1') return false;
++      sessionStorage.setItem('__bunkrNavigated', '1');
++    } catch (e) { /* private mode, just go */ }
++    location.assign(href);
++    return true;
++  }
++
++  /* ---------- collect every row on the page ---------- */
++
+   function collect() {
+     var candidates = candidateTables();
++    var rows = [];
++    var warnings = [];
++    var sources = [];
++    var byKey = {};
++    var mappedAny = false;
++
+     for (var i = 0; i < candidates.length; i++) {
+-      var parsed = parseTable(candidates[i].table);
+-      if (parsed.rows.length) {
+-        return {
+-          type: 'bunkr-chalkpad',
+-          version: 1,
+-          source: candidates[i].source,
+-          mapped: parsed.mapped,
+-          rows: parsed.rows,
+-          warnings: parsed.warnings,
+-          url: location.href,
+-          at: new Date().toISOString()
+-        };
++      var candidate = candidates[i];
++      var parsed = parseTable(candidate.table);
++      if (!parsed.rows.length) continue;
++      // A random table on the page is only trusted when its headers say
++      // what it is. The two known grids keep the positional fallback.
++      if (!parsed.mapped && candidate.source === 'table') continue;
++
++      if (sources.indexOf(candidate.source) === -1) sources.push(candidate.source);
++      if (parsed.mapped) mappedAny = true;
++      parsed.warnings.forEach(function (warning) {
++        if (warnings.indexOf(warning) === -1) warnings.push(warning);
++      });
++
++      for (var r = 0; r < parsed.rows.length; r++) {
++        var row = parsed.rows[r];
++        var key = (row.subject + '|' + row.semester).toLowerCase();
++        var seen = byKey[key];
++        if (seen) {
++          // same subject twice (two tables, or two rows): keep the fuller one
++          if (row.held > seen.held) {
++            for (var k = 0; k < rows.length; k++) {
++              if (rows[k] === seen) { rows[k] = row; break; }
++            }
++            byKey[key] = row;
++          }
++          continue;
++        }
++        byKey[key] = row;
++        rows.push(row);
+       }
+     }
+-    return null;
++
++    if (!rows.length) return null;
++
++    var semester = pageSemester();
++    if (semester) {
++      rows.forEach(function (row) { if (!row.semester) row.semester = semester; });
++    }
++
++    var semesters = [];
++    rows.forEach(function (row) {
++      if (row.semester && semesters.indexOf(row.semester) === -1) semesters.push(row.semester);
++    });
++
++    return {
++      type: 'bunkr-chalkpad',
++      version: VERSION,
++      status: 'ok',
++      run: RUN,
++      source: sources[0] || 'table',
++      sources: sources,
++      mapped: mappedAny,
++      semester: semester,
++      semesters: semesters,
++      rows: rows,
++      warnings: warnings,
++      url: location.href,
++      at: new Date().toISOString()
++    };
+   }
+ 
+   /* ---------- talking back to Bunkr ---------- */
+ 
+   function toast(message, tone) {
++    if (AUTO) return; // a hidden webview has nobody to talk to
+     try {
+       var old = document.getElementById('__bunkrToast');
+       if (old) old.remove();
+@@ -266,7 +419,7 @@
+     } catch (e) { /* a toast must never break the read */ }
+   }
+ 
+-  function send(payload) {
++  function post(payload) {
+     var bridge = window.mobileApp;
+     if (!bridge || typeof bridge.postMessage !== 'function') {
+       toast('Bunkr could not reach the app. Go back to Bunkr and try again.', 'bad');
+@@ -274,7 +427,6 @@
+     }
+     try {
+       bridge.postMessage({ detail: payload });
+-      toast('Bunkr read ' + payload.rows.length + ' subjects. Go back to Bunkr to see them.');
+       return true;
+     } catch (e) {
+       toast('Bunkr could not pass the table back. Try again.', 'bad');
+@@ -282,24 +434,67 @@
+     }
+   }
+ 
++  function announcePage() {
++    if (pageAnnounced) return;
++    pageAnnounced = true;
++    post({
++      type: 'bunkr-chalkpad',
++      version: VERSION,
++      status: 'page',
++      run: RUN,
++      url: location.href,
++      login: looksLikeLogin(),
++      tables: document.querySelectorAll('table').length,
++      at: new Date().toISOString()
++    });
++  }
++
+   function run() {
++    if (finished) return;
++    announcePage();
++
+     var payload = collect();
+     if (payload) {
++      finished = true;
+       window.__bunkrChalkpadPayload = payload;
+-      if (!sent) {
+-        sent = send(payload);
++      if (post(payload)) {
++        toast('Bunkr read ' + payload.rows.length + ' subjects. Go back to Bunkr to see them.');
+       }
+       return;
+     }
++
++    if (looksLikeLogin()) {
++      finished = true;
++      post({
++        type: 'bunkr-chalkpad',
++        version: VERSION,
++        status: 'login-required',
++        run: RUN,
++        url: location.href,
++        at: new Date().toISOString()
++      });
++      return;
++    }
++
++    if (maybeNavigate()) return; // the next page load runs this again
++
+     tries++;
+     if (tries < MAX_TRIES) {
+       setTimeout(run, RETRY_MS);
+       return;
+     }
++
++    finished = true;
+     window.__bunkrChalkpadPayload = null;
+-    if (/attendance/i.test(location.href) || document.querySelector('#masterGridTable')) {
+-      toast('Bunkr could not find the attendance table on this page.', 'bad');
+-    }
++    post({
++      type: 'bunkr-chalkpad',
++      version: VERSION,
++      status: 'no-table',
++      run: RUN,
++      url: location.href,
++      at: new Date().toISOString()
++    });
++    toast('Bunkr could not find the attendance table on this page.', 'bad');
+   }
+ 
+   if (document.readyState === 'loading') {
+diff --git a/scripts/make-harness.mjs b/scripts/make-harness.mjs
+new file mode 100644
+index 0000000..2a0547c
+--- /dev/null
++++ b/scripts/make-harness.mjs
+@@ -0,0 +1,19 @@
++// Builds harness.html: the real app, plus the fake in-app browser, so the
++// Chalkpad screens can be looked at without a phone. Not part of the app.
++import { readFile, writeFile } from 'node:fs/promises';
++
++const html = await readFile('index.html', 'utf8');
++const anchor = '<script src="chalkpad-import.js"></script>';
++
++if (!html.includes(anchor)) {
++  throw new Error('make-harness: could not find the chalkpad-import.js tag in index.html');
++}
++
++const injected = [
++  '<script src="test/harness-stub.js"></script>',
++  '  <script src="test/harness-scenario.js"></script>',
++  '  ' + anchor
++].join('\n  ');
++
++await writeFile('harness.html', html.replace(anchor, injected));
++console.log('harness.html written');
+diff --git a/test/fixtures/all-semesters.html b/test/fixtures/all-semesters.html
+new file mode 100644
+index 0000000..7626833
+--- /dev/null
++++ b/test/fixtures/all-semesters.html
+@@ -0,0 +1,36 @@
++<!DOCTYPE html>
++<html lang="en">
++<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Student Attendance</title>
++<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:12px}table{border-collapse:collapse;width:100%;background:#fff;font-size:12px}th,td{border:1px solid #b8c2cc;padding:6px 8px;text-align:left}th{background:#dfe6ee}</style>
++</head>
++<body>
++<h3>Student Attendance - 5th Semester</h3>
++<!-- A grid that carries the semester in its own column, older semesters
++     included. The reader must keep every row and tag each one. -->
++<table id="masterGridTable">
++  <tbody>
++    <tr>
++      <th>Sr. No.</th><th>Paper Code</th><th>Paper Title</th><th>Semester</th>
++      <th>Lectures Held</th><th>Lectures Attended</th><th>Attendance %</th>
++    </tr>
++    <tr><td>1</td><td>CS301</td><td>Operating Systems</td><td>5</td><td>42</td><td>35</td><td>83.33</td></tr>
++    <tr><td>2</td><td>CS302</td><td>Database Management Systems</td><td>5</td><td>40</td><td>29</td><td>72.50</td></tr>
++    <tr><td>3</td><td>CS303</td><td>Computer Networks</td><td>5</td><td>38</td><td>38</td><td>100.00</td></tr>
++    <tr><td>4</td><td>CS201</td><td>Data Structures</td><td>4</td><td>46</td><td>31</td><td>67.39</td></tr>
++    <tr><td>5</td><td>CS202</td><td>Discrete Mathematics</td><td>4</td><td>44</td><td>40</td><td>90.91</td></tr>
++    <tr><td>6</td><td>CS203</td><td>Digital Electronics</td><td>4</td><td>40</td><td>25</td><td>62.50</td></tr>
++    <tr><td colspan="4">Total</td><td>250</td><td>198</td><td>79.20</td></tr>
++  </tbody>
++</table>
++<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
++<script src="../../chalkpad-inject.js"></script>
++<script>
++setTimeout(function () {
++  var pre = document.createElement('pre');
++  pre.id = 'out';
++  pre.textContent = JSON.stringify(window.__posted || null);
++  document.body.appendChild(pre);
++}, 1500);
++</script>
++</body>
++</html>
+diff --git a/test/fixtures/login.html b/test/fixtures/login.html
+new file mode 100644
+index 0000000..8509f50
+--- /dev/null
++++ b/test/fixtures/login.html
+@@ -0,0 +1,28 @@
++<!DOCTYPE html>
++<html lang="en">
++<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Login</title>
++<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:24px}form{max-width:320px;margin:0 auto;background:#fff;padding:18px;border:1px solid #c3ccd6}input{display:block;width:100%;margin:6px 0 12px;padding:7px 8px;box-sizing:border-box}</style>
++</head>
++<body>
++<!-- The portal's own sign-in page: no attendance table, one password box.
++     A hidden run must stop here and ask, not sit out its timeout. -->
++<form action="/login" method="post">
++  <h3>Student Login</h3>
++  <label>User ID</label>
++  <input type="text" name="userid" autocomplete="username" />
++  <label>Password</label>
++  <input type="password" name="password" autocomplete="current-password" />
++  <button type="submit">Sign in</button>
++</form>
++<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
++<script src="../../chalkpad-inject.js"></script>
++<script>
++setTimeout(function () {
++  var pre = document.createElement('pre');
++  pre.id = 'out';
++  pre.textContent = JSON.stringify(window.__posted || null);
++  document.body.appendChild(pre);
++}, 1500);
++</script>
++</body>
++</html>
+diff --git a/test/fixtures/split-tables.html b/test/fixtures/split-tables.html
+new file mode 100644
+index 0000000..0cbbce6
+--- /dev/null
++++ b/test/fixtures/split-tables.html
+@@ -0,0 +1,41 @@
++<!DOCTYPE html>
++<html lang="en">
++<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Attendance</title>
++<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:12px}table{border-collapse:collapse;width:100%;background:#fff;font-size:12px;margin-bottom:18px}th,td{border:1px solid #b8c2cc;padding:6px 8px;text-align:left}th{background:#dfe6ee}</style>
++</head>
++<body>
++<h3>Attendance</h3>
++<!-- The portal split the grid in two: the live semester in the master grid,
++     an archived semester in a second table. Both must come back. -->
++<table id="masterGridTable">
++  <tbody>
++    <tr>
++      <th>Paper Code</th><th>Paper Title</th><th>Lectures Held</th><th>Lectures Attended</th><th>Attendance %</th>
++    </tr>
++    <tr><td>CS301</td><td>Operating Systems</td><td>42</td><td>35</td><td>83.33</td></tr>
++    <tr><td>CS302</td><td>Database Management Systems</td><td>40</td><td>29</td><td>72.50</td></tr>
++  </tbody>
++</table>
++
++<h4>Previous semester</h4>
++<table>
++  <tbody>
++    <tr>
++      <th>Paper Code</th><th>Paper Title</th><th>Semester</th><th>Lectures Held</th><th>Lectures Attended</th><th>Attendance %</th>
++    </tr>
++    <tr><td>CS201</td><td>Data Structures</td><td>4</td><td>46</td><td>31</td><td>67.39</td></tr>
++    <tr><td>CS202</td><td>Discrete Mathematics</td><td>4</td><td>44</td><td>40</td><td>90.91</td></tr>
++  </tbody>
++</table>
++<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
++<script src="../../chalkpad-inject.js"></script>
++<script>
++setTimeout(function () {
++  var pre = document.createElement('pre');
++  pre.id = 'out';
++  pre.textContent = JSON.stringify(window.__posted || null);
++  document.body.appendChild(pre);
++}, 1500);
++</script>
++</body>
++</html>
+diff --git a/test/harness-scenario.js b/test/harness-scenario.js
+new file mode 100644
+index 0000000..5139b30
+--- /dev/null
++++ b/test/harness-scenario.js
+@@ -0,0 +1,121 @@
++// Drives the fake in-app browser so each state of the Chalkpad import can
++// be looked at in a browser: ?cp=auto, ?cp=sheet, ?cp=signin, ?cp=expired,
++// ?cp=dashboard.
++(function () {
++  'use strict';
++
++  var scenario = new URLSearchParams(location.search).get('cp') || 'auto';
++  var now = Date.now();
++  var hoursAgo = function (n) { return new Date(now - n * 3600000).toISOString(); };
++
++  var rows = [
++    { subject: 'Operating Systems', code: 'CS301', semester: '5', held: 42, attended: 35 },
++    { subject: 'Database Management Systems', code: 'CS302', semester: '5', held: 40, attended: 29 },
++    { subject: 'Computer Networks', code: 'CS303', semester: '5', held: 38, attended: 38 },
++    { subject: 'Algorithm Design and Implementation', code: 'CS304', semester: '5', held: 36, attended: 24 },
++    { subject: 'Full Stack Engineering', code: 'CS305', semester: '5', held: 44, attended: 41 },
++    { subject: 'Software Engineering', code: 'CS306', semester: '5', held: 34, attended: 21 },
++    { subject: 'Operating Systems Lab', code: 'CS307', semester: '5', held: 14, attended: 13 },
++    { subject: 'Networks Lab', code: 'CS308', semester: '5', held: 12, attended: 7 },
++    { subject: 'Data Structures', code: 'CS201', semester: '4', held: 46, attended: 31 },
++    { subject: 'Discrete Mathematics', code: 'CS202', semester: '4', held: 44, attended: 40 },
++    { subject: 'Digital Electronics', code: 'CS203', semester: '4', held: 40, attended: 25 }
++  ];
++
++  window.__cpPayload = {
++    type: 'bunkr-chalkpad',
++    version: 2,
++    status: 'ok',
++    source: 'masterGridTable',
++    sources: ['masterGridTable'],
++    mapped: true,
++    semester: '5',
++    semesters: ['5', '4'],
++    rows: rows,
++    warnings: [],
++    url: 'https://cuiet.codebrigade.in/attendance',
++    at: new Date().toISOString()
++  };
++
++  function seed(stamp) {
++    try { localStorage.setItem('bunkrChalkpad', JSON.stringify(stamp)); } catch (e) {}
++  }
++
++  if (scenario === 'auto' || scenario === 'log' || scenario === 'signin' || scenario === 'dashboard' || scenario === 'sync') {
++    seed({
++      at: hoursAgo(7),
++      lastAutoAt: hoursAgo(7),
++      count: 8,
++      source: 'masterGridTable',
++      url: 'https://cuiet.codebrigade.in/attendance',
++      semester: '5',
++      auto: true,
++      autoFails: 0
++    });
++  }
++
++  if (scenario === 'expired') {
++    seed({
++      at: hoursAgo(2),
++      lastAutoAt: hoursAgo(2),
++      count: 8,
++      url: null,
++      semester: '5',
++      auto: true,
++      needsSignIn: true,
++      autoFails: 0
++    });
++  }
++
++  if (scenario === 'off') {
++    seed({
++      at: hoursAgo(30),
++      lastAutoAt: hoursAgo(30),
++      count: 8,
++      url: 'https://cuiet.codebrigade.in/attendance',
++      semester: '5',
++      auto: false,
++      autoFails: 0
++    });
++  }
++
++  if (scenario === 'signin') window.__cpMode = 'login';
++
++  function go(section) {
++    var link = document.querySelector('.nav-link[data-target="' + section + '"]');
++    if (link) link.click();
++  }
++
++  // Harness only: leave the decisions the app took where a DOM dump can see them.
++  window.addEventListener('error', function (event) {
++    document.documentElement.setAttribute('data-cp-error', String(event.message));
++  });
++  setInterval(function () {
++    if (!document.body) return;
++    document.body.setAttribute('data-cp-open', JSON.stringify(window.__cpLastOpen || null));
++    document.body.setAttribute('data-cp-opens', String(window.__cpOpenCount || 0));
++  }, 400);
++
++  document.addEventListener('DOMContentLoaded', function () {
++    if (scenario === 'log' || scenario === 'expired') {
++      setTimeout(function () { go('entry'); }, 400);
++    }
++    if (scenario === 'sheet') {
++      setTimeout(function () { go('entry'); }, 300);
++      setTimeout(function () { document.getElementById('cpImportBtn').click(); }, 900);
++    }
++    if (scenario === 'signin') {
++      setTimeout(function () { go('entry'); }, 300);
++    }
++    if (scenario === 'off') {
++      setTimeout(function () { go('entry'); }, 300);
++    }
++    if (scenario === 'sync') {
++      setTimeout(function () { go('entry'); }, 300);
++      setTimeout(function () { document.getElementById('cpSyncNow').click(); }, 900);
++    }
++    if (scenario === 'dashboard') {
++      setTimeout(function () { go('dashboard'); }, 3000);
++    }
++  });
++})();
+diff --git a/test/harness-stub.js b/test/harness-stub.js
+new file mode 100644
+index 0000000..1fe8d72
+--- /dev/null
++++ b/test/harness-stub.js
+@@ -0,0 +1,68 @@
++// Stand-in for @capgo/capacitor-inappbrowser, for screenshots and for
++// exercising the app side of the Chalkpad import in a plain browser.
++// It records what the app asked for and replays a page load plus a
++// message, exactly the way the native plugin does.
++(function () {
++  'use strict';
++
++  var listeners = {};
++  var seq = 0;
++
++  function fire(name, payload) {
++    (listeners[name] || []).forEach(function (callback) {
++      try { callback(payload); } catch (e) { console.error(e); }
++    });
++  }
++
++  var fake = {
++    openWebView: function (options) {
++      var id = 'wv-' + (++seq);
++      window.__cpLastOpen = options;
++      window.__cpOpenCount = (window.__cpOpenCount || 0) + 1;
++
++      setTimeout(function () {
++        fire('browserPageLoaded', { url: options.url, id: id });
++      }, 350);
++
++      setTimeout(function () {
++        var payload = window.__cpPayload;
++        if (window.__cpMode === 'login') {
++          payload = {
++            type: 'bunkr-chalkpad',
++            version: 2,
++            status: 'login-required',
++            url: options.url,
++            at: new Date().toISOString()
++          };
++        }
++        if (!payload) return;
++        fire('messageFromWebview', { detail: payload, id: id });
++      }, 900);
++
++      return Promise.resolve({ id: id });
++    },
++    executeScript: function (args) {
++      window.__cpInjected = args && args.code ? args.code.length : 0;
++      return Promise.resolve();
++    },
++    close: function (args) {
++      setTimeout(function () { fire('closeEvent', { id: args && args.id }); }, 40);
++      return Promise.resolve();
++    },
++    addListener: function (name, callback) {
++      (listeners[name] = listeners[name] || []).push(callback);
++      return Promise.resolve({ remove: function () {} });
++    },
++    removeAllListeners: function () {
++      listeners = {};
++      return Promise.resolve();
++    }
++  };
++
++  window.__cpFire = fire;
++  window.Capacitor = window.Capacitor || {};
++  window.Capacitor.Plugins = window.Capacitor.Plugins || {};
++  window.Capacitor.Plugins.InAppBrowser = fake;
++  window.Capacitor.isNativePlatform = function () { return true; };
++  window.Capacitor.getPlatform = function () { return 'android'; };
++})();

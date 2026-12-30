@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Student Attendance</title>
+<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:12px}table{border-collapse:collapse;width:100%;background:#fff;font-size:12px}th,td{border:1px solid #b8c2cc;padding:6px 8px;text-align:left}th{background:#dfe6ee}</style>
+</head>
+<body>
+<h3>Student Attendance - 5th Semester</h3>
+<!-- A grid that carries the semester in its own column, older semesters
+     included. The reader must keep every row and tag each one. -->
+<table id="masterGridTable">
+  <tbody>
+    <tr>
+      <th>Sr. No.</th><th>Paper Code</th><th>Paper Title</th><th>Semester</th>
+      <th>Lectures Held</th><th>Lectures Attended</th><th>Attendance %</th>
+    </tr>
+    <tr><td>1</td><td>CS301</td><td>Operating Systems</td><td>5</td><td>42</td><td>35</td><td>83.33</td></tr>
+    <tr><td>2</td><td>CS302</td><td>Database Management Systems</td><td>5</td><td>40</td><td>29</td><td>72.50</td></tr>
+    <tr><td>3</td><td>CS303</td><td>Computer Networks</td><td>5</td><td>38</td><td>38</td><td>100.00</td></tr>
+    <tr><td>4</td><td>CS201</td><td>Data Structures</td><td>4</td><td>46</td><td>31</td><td>67.39</td></tr>
+    <tr><td>5</td><td>CS202</td><td>Discrete Mathematics</td><td>4</td><td>44</td><td>40</td><td>90.91</td></tr>
+    <tr><td>6</td><td>CS203</td><td>Digital Electronics</td><td>4</td><td>40</td><td>25</td><td>62.50</td></tr>
+    <tr><td colspan="4">Total</td><td>250</td><td>198</td><td>79.20</td></tr>
+  </tbody>
+</table>
+<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
+<script src="../../chalkpad-inject.js"></script>
+<script>
+setTimeout(function () {
+  var pre = document.createElement('pre');
+  pre.id = 'out';
+  pre.textContent = JSON.stringify(window.__posted || null);
+  document.body.appendChild(pre);
+}, 1500);
+</script>
+</body>
+</html>

@@ -1,92 +1,82 @@
-# 🎓 Bunkr – Smart Attendance & Bunk Planner
+# Bunkr
+
+Attendance and bunk planning for one student, on one page.
 
 ![GitHub repo size](https://img.shields.io/github/repo-size/granth1406/Bunkr)
-![GitHub contributors](https://img.shields.io/github/contributors/granth1406/Bunkr)
 ![GitHub last commit](https://img.shields.io/github/last-commit/granth1406/Bunkr)
 ![Website](https://img.shields.io/website?down_color=red\&down_message=offline\&up_color=green\&up_message=online\&url=https%3A%2F%2Fscm-project-delta.vercel.app)
 
-🔗 Live Demo: [scm-project-delta.vercel.app](https://scm-project-delta.vercel.app/)
+Live: [scm-project-delta.vercel.app](https://scm-project-delta.vercel.app/)
 
 ---
 
-## 📌 Project Description
+## What it does
 
-Bunkr is a web-based tool designed for students to monitor, calculate, and plan their class attendance effectively. It is useful for tracking how many classes you’ve attended and how many you can still afford to miss — making it easier to “bunk” classes responsibly without falling below the minimum attendance requirement.
+Bunkr keeps the numbers you would otherwise work out on your fingers: how much of
+each subject you have attended, how many classes you can still miss at 75 percent,
+and what a semester of skipping would cost you.
 
----
+Everything is stored in `localStorage`. No account, no server, nothing leaves the
+browser.
 
-## 💻 Installation & Usage Instructions
+- Log a subject with the classes held and the classes attended.
+- Bunk calculator: classes left, required percentage, how many you can skip.
+- Warnings for anything under 75 percent.
+- Weekly timetable drawn on a canvas grid.
+- Attendance by subject, as a bar chart.
+- CSV export and a summary.
+- The same page runs as an Android app, where it keeps itself in step with the
+  college portal's attendance grid on its own. See [CHALKPAD.md](./CHALKPAD.md).
 
-1. Clone the repository:
+## Design
 
-   ```bash
-   git clone https://github.com/granth1406/Bunkr.git
-   ```
-2. Open the project folder:
+Instrument panel, not a dashboard template. Near-black canvas, one electric
+accent, hairlines instead of borders, layered translucency for depth, film
+grain, and every figure set in tabular mono. Space Grotesk for headings, Inter
+for body, JetBrains Mono for numbers and labels.
 
-   ```bash
-   cd Bunkr
-   ```
-3. Open index.html in your browser or run with a local server like Live Server (for full functionality).
+One theme only, the near-black one. Every colour is a CSS variable at the top
+of `index.css`, so the accent is still a single place to change. Motion is
+deliberate and short: the attendance gauge sweeps on load, figures count up,
+sections rise in with a small stagger, and `prefers-reduced-motion` switches
+all of it off.
 
-Or access the live version here: [scm-project-delta.vercel.app](https://scm-project-delta.vercel.app/)
+## Running it
 
----
+No build step and no dependencies to install. Everything else loads from a CDN.
 
-## 📸 Screenshots
+```bash
+git clone https://github.com/granth1406/Bunkr.git
+cd Bunkr
+```
+
+Open `index.html` in a browser, or serve the folder with something like Live Server.
+
+## Screenshots
 
 ![Dashboard](https://github.com/user-attachments/assets/f9099fb7-3388-43a0-8fe7-26b27da7e511)
-*Dashboard displaying attendance metrics and upcoming classes.*
+*The dashboard: overall attendance, how many classes are still safe to miss, and the week so far.*
 
 ![Calculator](https://github.com/user-attachments/assets/d4662eb3-df7b-439a-a600-e85158b0aba2)
-*Tool to calculate safe bunk limits based on attendance data.*
+*The bunk calculator: what is left in the semester, and what skipping it would do to your percentage.*
 
-![Game Zone](https://github.com/user-attachments/assets/ab27ca8d-6e14-4dd0-89d8-05ab8aacb4bd)
-*Interactive mini-games for relaxation and engagement.*
-
----
-
-## 👥 Contributors
-
-* 💡 Granth (granth1406): Project Lead, Frontend Development, Game Zone Integration
-* 🛠️ Rishi (Rishi6jp): Feature Development, LocalStorage Implementation, GitHub Actions
-* 🎨 Bhimanshu (Bhimanshu29042005): UI/UX Design, Signup Page Development, Styling & Documentation
-
----
-
-## 📂 Project Structure
+## Project structure
 
 ```
 Bunkr/
 ├── .github/             # GitHub workflows and actions
 ├── .vscode/             # VSCode settings
-├── projects/            # Project-specific files
 ├── index.html           # Main HTML file
 ├── index.css            # Main CSS file
 ├── index.js             # Main JavaScript file
-├── game-zone.html       # Game Zone HTML
-├── about3D.js           # 3D About Us section
-├── background3d.js      # 3D background effects
+├── background3d.js      # Background particle layer
 └── README.md            # Project documentation
 ```
 
----
+## License
 
-## 📄 License
+MIT. See [LICENSE](./LICENSE).
 
-This project is licensed under the MIT License.
-See the [LICENSE](./LICENSE) file for full license text.
+## Acknowledgements
 
----
-
-## 🙌 Acknowledgements
-
-* Built as part of a Software Configuration Management college project.
-* Thanks to everyone who contributed ideas, feedback, or code to make this project possible.
-
----
-
-⭐ Star the repo, fork it, and feel free to contribute!
-
----
-
+Built as part of a Software Configuration Management college project.

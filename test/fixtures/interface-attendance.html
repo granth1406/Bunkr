@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Attendance</title>
+<style>body{font:14px/1.4 Arial,sans-serif;background:#f4f6f8;margin:0;padding:10px}table{border-collapse:collapse;width:100%;font-size:12px;background:#fff}td,th{border:1px solid #c3ccd6;padding:5px 7px}</style>
+</head>
+<body>
+<div id="attendance">
+  <div id="attendanceResultDiv">
+    <table>
+      <tbody>
+        <tr>
+          <td>Sr. No.</td><td>Subject Code</td><td>Subject Name</td><td>Faculty</td>
+          <td>L</td><td>T</td><td>Present</td><td>Duty Leave</td><td>Medical Leave</td><td>Delivered</td><td>%</td>
+        </tr>
+        <tr><td>1</td><td>CS301</td><td>Operating Systems</td><td>Ms. Ritu Kaur</td><td>42</td><td>0</td><td>35</td><td>0</td><td>1</td><td>42</td><td>83.3</td></tr>
+        <tr><td>2</td><td>CS302</td><td>Database Management Systems</td><td>Mr. Anil Sharma</td><td>40</td><td>0</td><td>29</td><td>1</td><td>0</td><td>40</td><td>72.5</td></tr>
+        <tr><td>3</td><td>CS303</td><td>Computer Networks</td><td>Dr. Neha Bansal</td><td>38</td><td>0</td><td>38</td><td>0</td><td>0</td><td>38</td><td>100</td></tr>
+        <tr><td>4</td><td>CS304</td><td>Algorithm Design and Implementation</td><td>Ms. Priya Verma</td><td>36</td><td>0</td><td>24</td><td>0</td><td>0</td><td>36</td><td>66.7</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
+<script src="../../chalkpad-inject.js"></script>
+<script>
+setTimeout(function () {
+  var pre = document.createElement('pre');
+  pre.id = 'out';
+  pre.textContent = JSON.stringify(window.__posted || null);
+  document.body.appendChild(pre);
+}, 1500);
+</script>
+</body>
+</html>

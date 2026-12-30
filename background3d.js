@@ -2,7 +2,10 @@ import * as THREE from 'https://unpkg.com/three@0.139.2/build/three.module.js';
 
 class ParticleBackground {
     constructor() {
-        this.particleCount = 100;
+        this.particleCount = 90;
+        // Instrument grain: faint dots drifting behind the panel, no links.
+        this.drawLinks = false;
+        this.maxLinkDistance = 10;
         this.particles = [];
         this.links = [];
         this.scene = new THREE.Scene();
@@ -15,11 +18,8 @@ class ParticleBackground {
         this.raycaster = new THREE.Raycaster();
         this.clock = new THREE.Clock();
         
-        this.colors = {
-            light: new THREE.Color(0x0d6efd),
-            dark: new THREE.Color(0x45B7D1),
-            neon: new THREE.Color(0x00ff00)
-        };
+        // One palette, one grain colour: the page is dark only.
+        this.grainColor = new THREE.Color(0xa8bfcd);
 
         this.geometries = new Set();
         this.materials = new Set();
@@ -36,7 +36,8 @@ class ParticleBackground {
         this.renderer.domElement.style.position = 'fixed';
         this.renderer.domElement.style.top = '0';
         this.renderer.domElement.style.left = '0';
-        this.renderer.domElement.style.zIndex = '-1';
+        this.renderer.domElement.style.zIndex = '0';
+        this.renderer.domElement.style.pointerEvents = 'none';
         document.body.prepend(this.renderer.domElement);
 
         this.camera.position.z = 30;
@@ -70,10 +71,12 @@ class ParticleBackground {
         particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
         const particleMaterial = new THREE.PointsMaterial({
-            color: this.colors.light,
-            size: 0.5,
+            color: this.grainColor,
+            size: 0.15,
+            map: this.dotTexture(),
             transparent: true,
-            opacity: 0.8
+            opacity: 0.2,
+            depthWrite: false
         });
         this.materials.add(particleMaterial);
 
@@ -82,11 +85,27 @@ class ParticleBackground {
         this.velocities = velocities;
     }
 
+    dotTexture() {
+        // Soft round dot, drawn once, so points are grain and not squares.
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grad.addColorStop(0, 'rgba(255,255,255,1)');
+        grad.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 64, 64);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.needsUpdate = true;
+        return texture;
+    }
+
     updateParticles() {
         if (this.isDestroyed) return;
 
         const positions = this.particles.geometry.attributes.position.array;
-        const maxDistance = 10;
+        const maxDistance = this.maxLinkDistance;
 
         this.links.forEach(line => {
             this.scene.remove(line);
@@ -109,6 +128,11 @@ class ParticleBackground {
             if (Math.abs(positions[i * 3]) > 25) this.velocities[i].x *= -1;
             if (Math.abs(positions[i * 3 + 1]) > 25) this.velocities[i].y *= -1;
             if (Math.abs(positions[i * 3 + 2]) > 25) this.velocities[i].z *= -1;
+        }
+
+        if (!this.drawLinks) {
+            this.particles.geometry.attributes.position.needsUpdate = true;
+            return;
         }
 
         for (let i = 0; i < this.particleCount; i++) {
@@ -160,12 +184,6 @@ class ParticleBackground {
         
         this.scene.rotation.y = this.mouse.x * 0.1;
         this.scene.rotation.x = this.mouse.y * 0.1;
-    }
-
-    updateTheme(theme) {
-        const color = this.colors[theme];
-        this.particles.material.color = color;
-        this.links.forEach(link => link.material.color = color);
     }
 
     cleanup() {
@@ -230,5 +248,12 @@ class ParticleBackground {
     }
 }
 
-const background = new ParticleBackground();
+let background = null;
+try {
+    background = new ParticleBackground();
+} catch (error) {
+    // No WebGL: the page still works, it just runs without the particle layer.
+    background = null;
+}
+
 export default background;

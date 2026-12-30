@@ -1,0 +1,65 @@
+Bunkr: automatic Chalkpad import, every semester
+
+WHAT THIS DROP CONTAINS
+  One cumulative patch from repo main (f89ad3b) to the final state. It carries
+  all three passes, because main never had the first two:
+    1. the single-page shell (no page scroll, sections swap in place)
+    2. the Chalkpad import (visible button, in-app browser, table reader)
+    3. this pass: automatic import, and every semester on the page
+
+APPLY, CLEAN REPO (PowerShell, from the repo folder)
+  git status
+  git stash push -u -m "before bunkr auto import"
+  git apply --check Bunkr-auto-import.patch
+  git apply Bunkr-auto-import.patch
+
+  If --check complains, use:  git apply -3 Bunkr-auto-import.patch
+
+ALREADY APPLIED THE EARLIER TWO PATCHES?
+  Then take the small one instead:
+  git apply --check Bunkr-auto-import-delta.patch
+  git apply Bunkr-auto-import-delta.patch
+
+THE ZIP
+  Fallback for when neither patch applies. Extract it over the folder, replace
+  every file it contains, and delete about3D.js by hand if it is still there.
+
+WHAT CHANGED THIS PASS
+  chalkpad-import.js   auto import: a hidden in-app browser run on app open and
+                       every 6 hours, with backoff, a watchdog, and a stop the
+                       moment the portal asks for a password. The visible button
+                       stays as the fallback and turns amber when a sign-in is
+                       needed. Sync now, an Auto import switch, and one status
+                       line: "Checked 2 min ago - 11 subjects - next in 6 h".
+  chalkpad-import.js   every semester: the dashboard list takes the current
+                       semester only, so an old subject cannot move the bunk
+                       numbers; every row of every import is kept in
+                       bunkrAttendanceAll keyed on subject + semester.
+  chalkpad-inject.js   reads every attendance-looking table on the page and
+                       merges them, keeps the semester of each row, reports
+                       "login required" on a password box, follows the portal's
+                       own Attendance link, and stays silent when hidden.
+  chalkpad-import.css  the auto row, the switch, the semester chip, the amber
+                       button state.
+  test/                four more fixtures (all semesters, split tables, login)
+                       and a fake in-app browser so the states can be looked at
+                       without a phone. scripts/make-harness.mjs builds it.
+  CHALKPAD.md          rewritten for the automatic flow.
+  README.md            one line pointing at CHALKPAD.md.
+
+NOTHING ELSE MOVED
+  Same element ids, same function names, same storage keys, same bunk maths,
+  same palette, no new libraries, no build step for the web app.
+
+VERIFIED (headless Chrome, real screenshots at 390x844)
+  The six parser fixtures each post the right rows (subjects, semesters,
+  counts); the login fixture posts "login required". The app side ran against a
+  fake in-app browser: an automatic run opened a hidden window with the right
+  options, imported 11 rows, kept 3 of them as history, and left the dashboard
+  at 80 percent across 8 subjects with no sheet; a signed-out run showed the
+  amber button and the explanation; a manual run showed the sheet. No console
+  errors in any of them.
+
+NOT VERIFIED
+  The Android build itself (no SDK here) and the real portal's grid: I never
+  signed in as him. Both are called out in CHALKPAD.md.

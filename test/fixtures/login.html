@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Login</title>
+<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:24px}form{max-width:320px;margin:0 auto;background:#fff;padding:18px;border:1px solid #c3ccd6}input{display:block;width:100%;margin:6px 0 12px;padding:7px 8px;box-sizing:border-box}</style>
+</head>
+<body>
+<!-- The portal's own sign-in page: no attendance table, one password box.
+     A hidden run must stop here and ask, not sit out its timeout. -->
+<form action="/login" method="post">
+  <h3>Student Login</h3>
+  <label>User ID</label>
+  <input type="text" name="userid" autocomplete="username" />
+  <label>Password</label>
+  <input type="password" name="password" autocomplete="current-password" />
+  <button type="submit">Sign in</button>
+</form>
+<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
+<script src="../../chalkpad-inject.js"></script>
+<script>
+setTimeout(function () {
+  var pre = document.createElement('pre');
+  pre.id = 'out';
+  pre.textContent = JSON.stringify(window.__posted || null);
+  document.body.appendChild(pre);
+}, 1500);
+</script>
+</body>
+</html>

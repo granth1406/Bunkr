@@ -1,0 +1,19 @@
+{
+  "name": "bunkr",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Bunkr as an Android app, with the Chalkpad attendance import.",
+  "scripts": {
+    "www": "node scripts/build-www.mjs",
+    "sync": "npm run www && cap sync android",
+    "open": "npm run sync && cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capgo/capacitor-inappbrowser": "9.1.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1"
+  }
+}

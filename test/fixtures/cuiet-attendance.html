@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Student Attendance</title>
+<style>body{font:14px/1.4 Arial,sans-serif;background:#eef1f5;margin:0;padding:12px}table{border-collapse:collapse;width:100%;background:#fff;font-size:12px}th,td{border:1px solid #b8c2cc;padding:6px 8px;text-align:left}th{background:#dfe6ee}</style>
+</head>
+<body>
+<h3>Student Attendance - 5th Semester</h3>
+<table id="masterGridTable">
+  <tbody>
+    <tr>
+      <th>Sr. No.</th><th>Paper Code</th><th>Paper Title</th><th>Faculty Name</th>
+      <th>Lectures Held</th><th>Lectures Attended</th><th>Attendance %</th>
+    </tr>
+    <tr><td>1</td><td>CS301</td><td>Operating Systems</td><td>Ms. Ritu Kaur</td><td>42</td><td>35</td><td>83.33</td></tr>
+    <tr><td>2</td><td>CS302</td><td>Database Management Systems</td><td>Mr. Anil Sharma</td><td>40</td><td>29</td><td>72.50</td></tr>
+    <tr><td>3</td><td>CS303</td><td>Computer Networks</td><td>Dr. Neha Bansal</td><td>38</td><td>38</td><td>100.00</td></tr>
+    <tr><td>4</td><td>CS304</td><td>Algorithm Design and Implementation</td><td>Ms. Priya Verma</td><td>36</td><td>24</td><td>66.67</td></tr>
+    <tr><td>5</td><td>CS305</td><td>Full Stack Engineering</td><td>Mr. Rohit Jain</td><td>44</td><td>41</td><td>93.18</td></tr>
+    <tr><td>6</td><td>CS306</td><td>Software Engineering</td><td>Ms. Simran Gill</td><td>34</td><td>21</td><td>61.76</td></tr>
+    <tr><td>7</td><td>CS307</td><td>Operating Systems Lab</td><td>Ms. Ritu Kaur</td><td>14</td><td>13</td><td>92.86</td></tr>
+    <tr><td>8</td><td>CS308</td><td>Networks Lab</td><td>Dr. Neha Bansal</td><td>12</td><td>7</td><td>58.33</td></tr>
+    <tr><td colspan="4">Total</td><td>260</td><td>208</td><td>80.00</td></tr>
+  </tbody>
+</table>
+<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
+<script src="../../chalkpad-inject.js"></script>
+<script>
+setTimeout(function () {
+  var pre = document.createElement('pre');
+  pre.id = 'out';
+  pre.textContent = JSON.stringify(window.__posted || null);
+  document.body.appendChild(pre);
+}, 1500);
+</script>
+</body>
+</html>

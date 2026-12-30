@@ -16,3 +16,11 @@ CMakeFiles/
 *.vcxproj
 *.vcxproj.user
 *.code-workspace
+
+# Capacitor / Android
+node_modules/
+www/
+android/
+
+# local test harness
+harness.html

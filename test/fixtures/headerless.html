@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Grid</title></head>
+<body>
+<table id="masterGridTable">
+  <tbody>
+    <tr><td>1</td><td>CS301</td><td>Operating Systems</td><td>Ms. Ritu Kaur</td><td>0</td><td>0</td><td>35</td><td>0</td><td>0</td><td>42</td><td>83.3</td></tr>
+    <tr><td>2</td><td>CS302</td><td>Databases</td><td>Mr. Anil Sharma</td><td>0</td><td>0</td><td>29</td><td>0</td><td>0</td><td>40</td><td>72.5</td></tr>
+  </tbody>
+</table>
+<script>window.mobileApp = { postMessage: function (message) { window.__posted = message; } };</script>
+<script src="../../chalkpad-inject.js"></script>
+<script>
+setTimeout(function () {
+  var pre = document.createElement('pre');
+  pre.id = 'out';
+  pre.textContent = JSON.stringify(window.__posted || null);
+  document.body.appendChild(pre);
+}, 1500);
+</script>
+</body>
+</html>
